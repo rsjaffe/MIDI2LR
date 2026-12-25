@@ -975,6 +975,74 @@ local function UpdateAIAll()
       asynchronous = true })
 end
 
+local denoiseBusy = false -- ignore presses while an earlier one is being handled
+local denoiseAmounts = {} -- strength each photo had when turned off, for this session only
+
+local function denoiseOnOff()
+  if not (LrDevelopController.setEnhance and LrDevelopController.getEnhancePanelState) then
+    LrDialogs.showBezel('Denoise: not supported by this version of Lightroom')
+    return
+  end
+  local catalog = LrApplication.activeCatalog()
+  local photo = catalog:getTargetPhoto()
+  if photo == nil then return end
+  if LrApplicationView.getCurrentModuleName() ~= 'develop' then
+    LrApplicationView.switchToModule('develop')
+    LrTasks.sleep(0.5) -- panel may still describe the previous photo right after the switch
+  end
+  -- panel reports Denoise as unavailable until it has finished loading the photo
+  local state = LrDevelopController.getEnhancePanelState()
+  local tries = 0
+  while tries < 20 and not (state and (state.denoiseState or state.denoiseEnabled)) do
+    LrTasks.sleep(0.1)
+    tries = tries + 1
+    state = LrDevelopController.getEnhancePanelState()
+  end
+  if catalog:getTargetPhoto() ~= photo then return end -- user moved on to another photo
+  if not (state and (state.denoiseState or state.denoiseEnabled)) then
+    local info = state and state.denoiseInfoText
+    if type(info) == 'string' and info ~= '' then
+      LrDialogs.showBezel('Denoise: '..info)
+    else
+      LrDialogs.showBezel('Denoise: not available for this photo')
+    end
+    return
+  end
+  local id = photo.localIdentifier
+  local turnOn = not state.denoiseState
+  if turnOn then
+    local amount = denoiseAmounts[id] or tonumber(state.denoiseAmount)
+    if amount and (amount < 1 or amount > 100) then amount = nil end
+    LrDevelopController.setEnhance('denoise', true, amount)
+    denoiseAmounts[id] = nil
+    LrDialogs.showBezel('Denoise: on requested')
+  else
+    denoiseAmounts[id] = tonumber(state.denoiseAmount)
+    LrDevelopController.setEnhance('denoise', false)
+    LrDialogs.showBezel('Denoise: off requested')
+  end
+  -- wait for the panel to catch up, so that the next press doesn't act on the old state
+  for _ = 1,10 do
+    LrTasks.sleep(0.1)
+    state = LrDevelopController.getEnhancePanelState()
+    if state and (not state.denoiseState) ~= turnOn then break end
+  end
+end
+
+local function ToggleDenoise()
+  if denoiseBusy then return end
+  denoiseBusy = true
+  LrTasks.startAsyncTask(
+    function()
+      local ok, err = LrTasks.pcall(denoiseOnOff)
+      denoiseBusy = false
+      if not ok then
+        LrDialogs.showError('Denoise: '..tostring(err))
+      end
+    end
+  )
+end
+
 return {
   ApplySettings = ApplySettings,
   HoldAltOptToggle = HoldAltOptToggle,
@@ -987,6 +1055,7 @@ return {
   ResetAllHueAdjustment = ResetAllHueAdjustment,
   ResetAllLuminanceAdjustment = ResetAllLuminanceAdjustment,
   ResetAllSaturationAdjustment = ResetAllSaturationAdjustment,
+  ToggleDenoise = ToggleDenoise,
   ToggleSlideshow = ToggleSlideshow,
   UpdateAI = UpdateAI,
   UpdateAIAll = UpdateAIAll,
