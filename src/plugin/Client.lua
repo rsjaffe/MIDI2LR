@@ -728,6 +728,7 @@ LrTasks.startAsyncTask(
       SwToMslideshow                  = CU.fChangeModule('slideshow'),
       SwToMweb                        = CU.fChangeModule('web'),
       ToggleBlue                      = LrSelection.toggleBlueLabel,
+      ToggleDenoise                   = CU.ToggleDenoise,
       ToggleFlag                      = CU.fSimulateKeys(KS.KeyCode.ToggleFlagKey,false),
       ToggleGreen                     = LrSelection.toggleGreenLabel,
       ToggleLoupe                     = LrApplicationView.toggleLoupe,
